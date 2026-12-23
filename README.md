@@ -60,7 +60,7 @@ This isn't just a model; it's an integrated system:
 
 **1. Clone & Environment**
 ```bash
-git clone [https://github.com/23f2001127/read-between-the-lines.git](https://github.com/23f2001127/read-between-the-lines.git)
+git clone [https://github.com/bayesed-opinion/read-between-the-lines.git](https://github.com/bayesed-opinion/read-between-the-lines.git)
 cd read-between-the-lines
 python -m venv venv
 source venv/bin/activate  # venv\Scripts\activate on Windows
