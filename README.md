@@ -51,7 +51,7 @@ Using **LIME (Local Interpretable Model-Agnostic Explanations)**, we audited the
 This isn't just a model; it's an integrated system:
 * **Backend:** `FastAPI` for high-performance inference.
 * **Frontend:** `Streamlit` dashboard for real-time multi-model comparison.
-* **Data Layer:** `SQLite` logging for tracking model drift and user query history.
+* **History:** results are kept for the current session only. Submitted text is not stored.
 * **Scalability:** Custom `Mini-Batching` logic to prevent CUDA OOM (Out of Memory) errors on consumer-grade GPUs.
 
 ---
