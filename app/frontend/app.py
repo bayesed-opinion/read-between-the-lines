@@ -1,6 +1,5 @@
 import streamlit as st
 import requests
-import pandas as pd
 import streamlit.components.v1 as components
 
 # --- 1. HELPER FUNCTIONS & CONFIG ---
@@ -21,6 +20,8 @@ if 'results' not in st.session_state:
     st.session_state.results = None
 if 'analyzed_text' not in st.session_state:
     st.session_state.analyzed_text = ""
+if 'history' not in st.session_state:
+    st.session_state.history = []
 
 # --- 3. SIDEBAR WARNINGS (The Research Audit Layer) ---
 with st.sidebar:
@@ -41,6 +42,7 @@ st.markdown("Compare baseline ML, Deep Learning, and SOTA Transformers with XAI 
 
 # We use the key 'current_input' to manage widget state internally
 user_text = st.text_area("Paste your text here:", height=200, key="current_input")
+st.caption("Your text is not stored.")
 
 # --- 5. ANALYZE BUTTON LOGIC ---
 if st.button("Analyze Text", type="primary"):
@@ -60,6 +62,11 @@ if st.button("Analyze Text", type="primary"):
                 if response.status_code == 200:
                     st.session_state.results = response.json()
                     st.session_state.analyzed_text = input_to_analyze
+                    st.session_state.history.insert(0, {
+                        "LR label": st.session_state.results["lr"]["label"], "LR score": st.session_state.results["lr"]["confidence"],
+                        "LSTM label": st.session_state.results["lstm"]["label"], "LSTM score": st.session_state.results["lstm"]["confidence"],
+                        "BERT label": st.session_state.results["bert"]["label"], "BERT score": st.session_state.results["bert"]["confidence"],
+                    })
                 else:
                     st.error("Backend Error: Ensure main.py is running on port 8000.")
             except Exception as e:
@@ -108,20 +115,11 @@ if st.session_state.results:
     show_model_card(col2, "LSTM (Deep Learning)", "lstm", results['lstm'])
     show_model_card(col3, "BERT (Transformer)", "bert", results['bert'])
 
-# --- 7. SQL LOGGING HISTORY ---
+# --- 7. SESSION HISTORY ---
+# Kept in session state only, so it is visible to this visitor and gone when the tab closes.
 st.divider()
-with st.expander("📜 View Prediction Logs (SQL Database)"):
-    if st.button("Refresh History"):
-        try:
-            h_res = requests.get("http://127.0.0.1:8000/history")
-            if h_res.status_code == 200:
-                data = h_res.json()
-                df = pd.DataFrame(data, columns=[
-                    "ID", "Text Snippet", "LR Label", "LR Conf", 
-                    "LSTM Label", "LSTM Conf", "BERT Label", "BERT Conf", "Timestamp"
-                ])
-                st.dataframe(df, width='stretch')
-            else:
-                st.error("Could not fetch history.")
-        except:
-            st.error("Database connection failed.")
+with st.expander("Your results in this session"):
+    if st.session_state.history:
+        st.dataframe(st.session_state.history, hide_index=True)
+    else:
+        st.info("No texts analysed yet.")

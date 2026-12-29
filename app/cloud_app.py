@@ -7,9 +7,6 @@ from transformers import AutoTokenizer, AutoModelForSequenceClassification
 from lime.lime_text import LimeTextExplainer
 import numpy as np
 import re
-import sqlite3
-from datetime import datetime
-import pandas as pd
 import streamlit.components.v1 as components
 
 # --- 1. HELPER FUNCTIONS & CONFIG ---
@@ -24,45 +21,7 @@ def wrap_lime_html(html_data):
 
 st.set_page_config(page_title="AI vs Human Detector Pro", layout="wide")
 
-# --- 2. SQL DATABASE INITIALIZATION ---
-DB_PATH = "logs.db"
-
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS prediction_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            input_text TEXT,
-            lr_label TEXT, lr_conf REAL,
-            lstm_label TEXT, lstm_conf REAL,
-            bert_label TEXT, bert_conf REAL,
-            timestamp DATETIME
-        )
-    ''')
-    conn.commit()
-    conn.close()
-
-init_db()
-
-def log_to_sql(text, results):
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute('''
-        INSERT INTO prediction_logs 
-        (input_text, lr_label, lr_conf, lstm_label, lstm_conf, bert_label, bert_conf, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (
-        text[:500],
-        results['lr']['label'], results['lr']['confidence'],
-        results['lstm']['label'], results['lstm']['confidence'],
-        results['bert']['label'], results['bert']['confidence'],
-        datetime.now()
-    ))
-    conn.commit()
-    conn.close()
-
-# --- 3. MODEL INITIALIZATION (CLOUD MONOLITH) ---
+# --- 2. MODEL INITIALIZATION (CLOUD MONOLITH) ---
 device = torch.device("cpu")
 explainer = LimeTextExplainer(class_names=['Human', 'AI'])
 
@@ -99,7 +58,7 @@ def load_models():
 with st.spinner("Loading AI Models into Cloud Memory..."):
     vocab, lstm_model, lr_model, tfidf, bert_tokenizer, bert_model = load_models()
 
-# --- 4. PREPROCESSING & PIPELINES ---
+# --- 3. PREPROCESSING & PIPELINES ---
 def text_cleaning(text):
     text = text.lower()
     text = re.sub(r'\n', ' ', text)
@@ -135,13 +94,15 @@ def bert_predict_pipeline(texts):
         probs = F.softmax(outputs.logits, dim=1)
     return probs.cpu().numpy()
 
-# --- 5. SESSION STATE INITIALIZATION ---
+# --- 4. SESSION STATE INITIALIZATION ---
 if 'results' not in st.session_state:
     st.session_state.results = None
 if 'analyzed_text' not in st.session_state:
     st.session_state.analyzed_text = ""
+if 'history' not in st.session_state:
+    st.session_state.history = []
 
-# --- 6. SIDEBAR WARNINGS ---
+# --- 5. SIDEBAR WARNINGS ---
 with st.sidebar:
     st.header("🚦 Model Reliability Notes")
     st.warning("""
@@ -154,11 +115,12 @@ with st.sidebar:
     **The Generalization Gap:** Models trained on static datasets may struggle with evolving LLMs (like GPT-4). This app serves as an audit tool to identify these blind spots.
     """)
 
-# --- 7. MAIN UI ---
+# --- 6. MAIN UI ---
 st.title("🕵️‍♂️ Multi-Paradigm AI Detector")
 st.markdown("Compare baseline ML, Deep Learning, and SOTA Transformers with XAI Explainability.")
 
 user_text = st.text_area("Paste your text here:", height=200, key="current_input")
+st.caption("Your text is not stored.")
 
 if st.button("Analyze Text", type="primary"):
     input_to_analyze = st.session_state.current_input
@@ -189,14 +151,17 @@ if st.button("Analyze Text", type="primary"):
                 "bert": {"label": "AI" if bert_p[1] > 0.5 else "Human", "confidence": float(max(bert_p))}
             }
             
-            log_to_sql(input_to_analyze, final_results)
-            
             st.session_state.results = final_results
             st.session_state.analyzed_text = input_to_analyze
+            st.session_state.history.insert(0, {
+                "LR label": final_results["lr"]["label"], "LR score": final_results["lr"]["confidence"],
+                "LSTM label": final_results["lstm"]["label"], "LSTM score": final_results["lstm"]["confidence"],
+                "BERT label": final_results["bert"]["label"], "BERT score": final_results["bert"]["confidence"],
+            })
     else:
         st.error("Please enter some text first.")
 
-# --- 8. DISPLAY RESULTS ---
+# --- 7. DISPLAY RESULTS ---
 if st.session_state.results:
     results = st.session_state.results
     original_text = st.session_state.analyzed_text
@@ -238,20 +203,11 @@ if st.session_state.results:
     show_model_card(col2, "LSTM (Deep Learning)", "lstm", results['lstm'])
     show_model_card(col3, "BERT (Transformer)", "bert", results['bert'])
 
-# --- 9. SQL LOGGING HISTORY ---
+# --- 8. SESSION HISTORY ---
+# Kept in session state only, so it is visible to this visitor and gone when the tab closes.
 st.divider()
-with st.expander("📜 View Prediction Logs (SQL Database)"):
-    if st.button("Refresh History"):
-        try:
-            conn = sqlite3.connect(DB_PATH)
-            df = pd.read_sql_query("SELECT * FROM prediction_logs ORDER BY timestamp DESC LIMIT 10", conn)
-            conn.close()
-            
-            if not df.empty:
-                # Format exactly like your previous layout
-                df.columns = ["ID", "Text Snippet", "LR Label", "LR Conf", "LSTM Label", "LSTM Conf", "BERT Label", "BERT Conf", "Timestamp"]
-                st.dataframe(df, use_container_width=True, hide_index=True)
-            else:
-                st.info("No queries logged yet.")
-        except Exception as e:
-            st.error(f"Database connection failed: {e}")
+with st.expander("Your results in this session"):
+    if st.session_state.history:
+        st.dataframe(st.session_state.history, hide_index=True)
+    else:
+        st.info("No texts analysed yet.")

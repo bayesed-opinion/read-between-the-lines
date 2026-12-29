@@ -9,12 +9,9 @@ from transformers import BertTokenizer, BertForSequenceClassification
 from lime.lime_text import LimeTextExplainer
 import numpy as np
 from fastapi.responses import HTMLResponse
-import sqlite3
-from datetime import datetime
 
 # --- 1. INITIALIZATION & MODELS ---
 app = FastAPI()
-DB_PATH = "logs.db"
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class LSTMModel(nn.Module):
@@ -92,43 +89,7 @@ def bert_predict_pipeline(texts):
         probs = F.softmax(outputs.logits, dim=1)
     return probs.cpu().numpy()
 
-# --- 4. SQL LOGGING & ROUTES ---
-# (Rest of your original SQL code and routes go here...)
-
-def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS prediction_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            input_text TEXT,
-            lr_label TEXT, lr_conf REAL,
-            lstm_label TEXT, lstm_conf REAL,
-            bert_label TEXT, bert_conf REAL,
-            timestamp DATETIME
-        )
-    ''')
-    conn.commit()
-    conn.close()
-
-init_db()
-
-def log_to_sql(text, results):
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute('''
-        INSERT INTO prediction_logs 
-        (input_text, lr_label, lr_conf, lstm_label, lstm_conf, bert_label, bert_conf, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (
-        text[:500],
-        results['lr']['label'], results['lr']['confidence'],
-        results['lstm']['label'], results['lstm']['confidence'],
-        results['bert']['label'], results['bert']['confidence'],
-        datetime.now()
-    ))
-    conn.commit()
-    conn.close()
+# --- 4. ROUTES ---
 
 class TextRequest(BaseModel):
     text: str
@@ -152,7 +113,6 @@ async def predict_all(request: TextRequest):
         "lstm": {"label": "AI" if lstm_p > 0.5 else "Human", "confidence": float(lstm_p if lstm_p > 0.5 else 1-lstm_p)},
         "bert": {"label": "AI" if bert_p[1] > 0.5 else "Human", "confidence": float(max(bert_p))}
     }
-    log_to_sql(request.text, final_results)
     return final_results
 
 @app.get("/explain")
@@ -164,12 +124,3 @@ async def explain_text(text: str, model_type: str):
     
     exp = explainer.explain_instance(text, pipeline, num_features=10, labels=(1,), num_samples=100)
     return HTMLResponse(content=exp.as_html())
-
-@app.get("/history")
-async def get_history():
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM prediction_logs ORDER BY timestamp DESC LIMIT 10")
-    rows = cursor.fetchall()
-    conn.close()
-    return rows
