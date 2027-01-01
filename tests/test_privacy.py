@@ -2,55 +2,13 @@
 
 from pathlib import Path
 
-import joblib
-import numpy as np
-import torch
-import transformers
+import inference
+from fakes import make_detector
+from inference import MAX_CHARS
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "my private medical letter"
-
-
-class FakeVectorizer:
-    def transform(self, texts):
-        return np.zeros((len(texts), 1))
-
-
-class FakeClassifier:
-    def predict_proba(self, features):
-        return np.tile([0.2, 0.8], (features.shape[0], 1))
-
-
-class FakeBatch(dict):
-    def to(self, device):
-        return self
-
-
-class FakeTokenizer:
-    def __call__(self, texts, **kwargs):
-        return FakeBatch(n=1 if isinstance(texts, str) else len(texts))
-
-
-class FakeBert:
-    def to(self, device):
-        return self
-
-    def eval(self):
-        return self
-
-    def __call__(self, n):
-        return type("Output", (), {"logits": torch.tensor([[0.0, 1.0]] * n)})()
-
-
-def fake_torch_load(path, **kwargs):
-    if "vocab" in str(path):
-        return {"<PAD>": 0, "<UNK>": 1}
-    embedding = torch.nn.Embedding(2, 128)
-    lstm = torch.nn.LSTM(128, 128, batch_first=True)
-    linear = torch.nn.Linear(128, 1)
-    layers = {"embedding": embedding, "lstm": lstm, "linear": linear}
-    return {f"{name}.{key}": value for name, layer in layers.items() for key, value in layer.state_dict().items()}
 
 
 def open_app():
@@ -59,13 +17,11 @@ def open_app():
 
 def test_text_is_not_stored_or_shared(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(torch, "load", fake_torch_load)
-    monkeypatch.setattr(joblib, "load", lambda path: FakeVectorizer() if "tfidf" in str(path) else FakeClassifier())
-    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: FakeTokenizer())
-    monkeypatch.setattr(transformers.AutoModelForSequenceClassification, "from_pretrained", lambda *a, **k: FakeBert())
+    monkeypatch.setattr(inference, "load_detector", make_detector)
 
     first = open_app()
     assert not first.exception
+    assert first.text_area[0].max_chars == MAX_CHARS
     first.text_area[0].set_value(SECRET)
     first.button[0].click().run()
     assert not first.exception

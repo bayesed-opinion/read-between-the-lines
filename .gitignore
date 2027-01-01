@@ -5,3 +5,6 @@ logs.db
 *.log
 .ipynb_checkpoints/
 .DS_Store
+.pytest_cache/
+.ruff_cache/
+.env
