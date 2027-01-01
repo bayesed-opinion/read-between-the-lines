@@ -1,87 +1,90 @@
-# 🕵️‍♂️ Read Between the Lines: A Multi-Paradigm AI Detector
+# Read Between the Lines
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-EE4C2C)](https://pytorch.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688)](https://fastapi.tiangolo.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+Compares three models that guess whether a text was written by a person or by AI.
 
-**Empirical Research & Full-Stack MLOps Pipeline** : Can we truly distinguish between human thought and algorithmic generation? This project is a forensic audit of AI detection, comparing four architectural paradigms—from simple linear math to 1.5B parameter Transformers—to identify the "Generalization Gap" in modern NLP.
+![The app showing a score from each model](docs/app.png)
 
-![Dashboard Preview](dashboard.png)
+**Live demo:** https://read-between-the-lines-rkpzkgwffh8qdz5tlq4uqv.streamlit.app/
 
----
+Paste a text and the app shows each model's label and confidence. "Explain" uses LIME to show which words mattered. Submitted text is not stored.
 
-## 📖 Project Quick Links
-* 📄 **[Technical Whitepaper](./Empirical_Study_AI_Text_Detection_2026.pdf):** Full research methodology and findings.
-* 🚀 [**Live Demo**](https://read-between-the-lines-rkpzkgwffh8qdz5tlq4uqv.streamlit.app/): Test your own text against our models.
-* 📂 **[Research Notebooks](./research):** Step-by-step development from Baseline to XAI.
+## Results
 
----
+Each model was tested on the same 66,413 texts, 20% of the dataset with duplicates removed.
 
-## 📊 The Performance Matrix
-We don't just optimize for accuracy; we optimize for **Deployment Viability**. 
+| Model | Accuracy | F1 | Time per text | Size |
+| --- | --- | --- | --- | --- |
+| TF-IDF and logistic regression | 82.6% | 0.826 | 0.6 ms | 0.15 MB |
+| LSTM | 90.1% | 0.903 | 1.1 ms | 10.3 MB |
+| BERT (bert-base-uncased) | 94.5% | 0.945 | 8.0 ms | 440 MB |
 
-| Paradigm | Architecture | Test Acc | F1-Score | Latency | Size |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Baseline ML** | TF-IDF + Logistic Regression | 82.5% | 0.825 | **<1ms** | **0.15 MB** |
-| **Deep Learning** | PyTorch LSTM (Post-Padded) | 90.3% | 0.901 | ~1.1ms | 10.2 MB |
-| **SOTA NLP** | BERT-Base-Uncased | **94.4%** | **0.944** | ~8.0ms | 440 MB |
-| **LLM-as-a-Judge**| Qwen 1.5B (Zero-Shot) | 38.0% | N/A | High | >3 GB |
+The times are for one short sentence on a Kaggle GPU machine. The logistic regression size leaves out its 0.8 MB vocabulary file. The figures come from [notebook 6](research/6_evaluation_suite.ipynb).
 
-**Key Insight:** Generalized LLMs (Qwen/Phi) performing zero-shot were outperformed by a **0.15 MB Logistic Regression model**. This highlights that massive parameter counts do not inherently grant forensic detection capabilities without fine-tuning.
+### Language models asked directly
 
----
+Two small language models were also asked to label texts, with three kinds of prompt:
 
-## 🧠 Technical Deep Dive: Engineering Challenges
+| Model | Question only | Step by step | With examples |
+| --- | --- | --- | --- |
+| Qwen2 1.5B Instruct | 38% | 52% | 40% |
+| Phi-2 | 42% | 48% | 46% |
 
-### 1. The "Memory Wash-out" Fix (LSTM Preprocessing)
-During the DL phase, we encountered a 20% accuracy drop. Investigation revealed that **Pre-padding** was causing the LSTM's hidden state to "wash out" before reaching the meaningful tokens. 
-* **The Solution:** Implemented a custom **Post-padding** pipeline to preserve the model's sequential memory.
-* **The Result:** Accuracy stabilized from 71% back to **90.3%**.
+This test used only 50 texts, and any answer that could not be read counted as "Human". It is too small to rank the models or to compare them with the table above. See [notebook 4](research/4_llm_generalised.ipynb).
 
-### 2. The Generalization Gap (Transformer Audit)
-Despite BERT’s 94% accuracy, we identified a "Generalization Gap." BERT overfitted to the static distribution of the training set and struggled with the "human-like jitter" of modern RLHF-aligned models (GPT-4). This led to our recommendation of a **Hybrid Cascade Architecture** for production systems.
+## Quick start
 
-### 3. Opening the Black Box (XAI)
-Using **LIME (Local Interpretable Model-Agnostic Explanations)**, we audited the models to see *why* they flagged text. We discovered the **"LSTM God Complex"**—where sequence models output 95%+ confidence based on structural purity rather than semantic content.
+You need Python 3.11 or newer and [Git LFS](https://git-lfs.com/). The download is large, because BERT alone is 440 MB.
 
----
-
-## 🛠️ MLOps & Production Stack
-This isn't just a model; it's an integrated system:
-* **Backend:** `FastAPI` for high-performance inference.
-* **Frontend:** `Streamlit` dashboard for real-time multi-model comparison.
-* **History:** results are kept for the current session only. Submitted text is not stored.
-* **Scalability:** Custom `Mini-Batching` logic to prevent CUDA OOM (Out of Memory) errors on consumer-grade GPUs.
-
----
-
-## 🚀 Installation & Usage
-
-**1. Clone & Environment**
 ```bash
-git clone [https://github.com/bayesed-opinion/read-between-the-lines.git](https://github.com/bayesed-opinion/read-between-the-lines.git)
+git lfs install
+git clone https://github.com/bayesed-opinion/read-between-the-lines.git
 cd read-between-the-lines
-python -m venv venv
-source venv/bin/activate  # venv\Scripts\activate on Windows
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+streamlit run app/cloud_app.py
 ```
 
-**2. Launch Services**
+To run the models behind an HTTP API instead:
+
 ```bash
-# Terminal 1: Start API
-uvicorn app.backend.main:app --reload
-
-# Terminal 2: Start UI
-streamlit run app.frontend/app.py
+pip install -r requirements-api.txt
+uvicorn app.backend.main:app            # first terminal
+streamlit run app/frontend/app.py       # second terminal
 ```
 
----
+The tests use small stand-ins for the models, so they need no model files:
 
-## 📜 Research Paper Abstract
-*"Our findings reveal that while BERT achieved the highest test accuracy, generalized LLMs performed worse than simple baseline models. This project bridges the gap between research and production by deploying a multi-paradigm audit tool that evaluates models on three critical axes: Accuracy, Latency, and Explainability."* — **[Read the Full Paper](./Empirical_Study_AI_Text_Detection_2026.pdf)**
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
 
----
-**Author:** Antareep Ghosh  
-**Focus:** AI Safety | NLP | MLOps  
-*Prepared as part of an independent research initiative into the forensic detection of synthetic media.*
+## Layout
+
+```text
+app/inference.py       loads the models, cleans text, predicts and explains
+app/ui.py              the page, used by both apps
+app/cloud_app.py       app that runs the models itself (the live site)
+app/backend/main.py    API
+app/frontend/app.py    app that uses the API
+models/                trained models (Git LFS)
+data/                  dataset (Git LFS)
+research/              notebooks, from the baseline to the evaluation
+tests/                 tests
+docs/                  paper and screenshot
+```
+
+The [paper](docs/empirical-study-ai-text-detection-2026.pdf) describes the project as first written. Where its numbers or its comparison with language models differ from this page, use this page.
+
+## Limitations
+
+- A score is a guess, not proof that someone used AI.
+- All three models learned from one dataset. They were not tested on text from other sources or newer AI models.
+- The LSTM reads 350 tokens, including the empty padding after a short text.
+- The LSTM trained for 20 epochs with no validation set. Its training loss fell to 0.02 while test accuracy was 90%, which suggests overfitting.
+- BERT was trained and tested on the first 200 tokens of each text, but the app gives it up to 512.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The dataset is a copy of [AI Detector Dataset](https://www.kaggle.com/datasets/matejkore/ai-detector-dataset) from Kaggle and keeps its own terms.
